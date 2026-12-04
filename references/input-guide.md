@@ -47,16 +47,19 @@
 - `holdings`：持仓数组。每项包括 `name`、`cost_wan`、`value_wan`、`return_pct`、`category`、`weight_pct`。
 - `asset_allocation`：最新已披露季报口径的组合大类资产穿透数组。每项包括 `category`、`amount_wan`、`weight_pct`、`source`。
 - `industry_allocation`：最新已披露季报前十大重仓股识别口径的行业穿透数组。每项包括 `industry_source`、`amount_wan`、`portfolio_pct`、`identified_pct`。
-- `indices`：指数数组。每项包括 `market`、`name_code`、`month_return_pct`、`two_month_return_pct`。
-- `operations`：操作总览。每项包括 `product`、`status`、`advice`，可选 `status_value` 用于按正负着色。
-- `holding_details`：逐只存量建议的完整段落数组。
-- `new_product_details`：逐只调入产品的完整段落数组。
+- `indices_header`：可选，指数表四列表头，须按当期区间写实（如 `["市场","指数（代码）","11月涨跌幅","7-11月累计涨跌幅"]`）；省略时用默认表头。
+- `indices`：指数数组。每项包括 `market`、`name_code`、`month_return_pct`、`two_month_return_pct`；两项涨跌幅可为数值，也可为 `"—"` 等占位字符串（原样输出）；末行客户组合加 `"bold": true` 使整行加粗。
+- `operations`：操作总览。每项包括 `product`、`status`、`advice`，可选 `status_value` 用于按正负着色，可选 `advice_bold` 指定 `advice` 中需加粗的动作词（如 `"保留"`、`"随反弹逐步减持约1/3"`），该词须在 `advice` 中原样出现，同一行只加粗这一处。
+- `holding_details`：逐只存量建议的完整段落数组。每项可为字符串，也可为 `{"text": "...", "bold": ["建议随反弹逐步减持约1/3"]}`；`bold` 中的短语在段落内单独加粗，用于突出动作词。
+- `new_product_details`：逐只调入产品的完整段落数组，形态与 `holding_details` 相同（字符串或带 `bold` 的对象）。
 - `core_conclusion`：核心结论模块文字。
 - `sources`：来源数组，每项包括 `label` 和 `url`；没有链接时为空数组。
 - `document`：可选元数据，包括 `title`、`subject`、`created_utc`。
 
 比例可使用数值或已格式化字符串；建议数值字段使用数值，由程序统一显示百分号。金额单位统一为万元。表格总计行由程序根据 `holdings` 自动生成，但正文和操作建议中的金额仍需自行核对。
 
-正文使用的来源编号应与 `sources.label` 一致。每个具体持仓和调入产品建议应是完整自然段，并以“产品名（代码）。”开头，程序将第一个句号前的内容加粗。
+正文使用的来源编号应与 `sources.label` 一致。每个具体持仓和调入产品建议应是完整自然段，并以“产品名（代码）。”开头，程序将第一个句号前的内容加粗；动作词另通过 `bold` 指定，不得整段加粗。
+
+指数表默认在末行放“客户组合／客户持仓组合（穿透后）”对比行，累计列填账户持有收益率，单月列填 `"—"`；该行须整行加粗。
 
 `paragraphs` 中还必须提供 `asset_note`、`industry_heading`、`industry_note` 和 `execution_heading`。其中 `execution_heading` 通常为“3. 操作节奏”，程序会直接复制“2. 调入产品”的组内小标题样式，不套用二级标题。

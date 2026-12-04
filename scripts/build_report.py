@@ -160,6 +160,61 @@ def rewrite(p, text: str, lead: str | None = None, color: str | None = None):
         node.set(f"{{{XML}}}space", "preserve")
 
 
+def rewrite_multi(p, text: str, lead: str | None = None, extra_bolds=()):
+    """写入整段文字：lead 用首个 run 格式并加粗，extra_bolds 中的短语加粗，其余用末个 run 格式。
+
+    用于需要突出“保留/增配/随反弹逐步减持”等动作词的建议段，避免整段加粗。
+    """
+    runs = p.findall("w:r", NS)
+    lead_rpr = clone_rpr(runs[0] if runs else None)
+    body_rpr = clone_rpr(runs[-1] if runs else None, lead_rpr)
+    for child in list(p):
+        if child.tag != q("pPr"):
+            p.remove(child)
+
+    spans = []
+    if lead:
+        spans.append((0, len(lead)))
+    for phrase in extra_bolds:
+        phrase = str(phrase)
+        if not phrase:
+            continue
+        start = text.find(phrase)
+        while start >= 0:
+            spans.append((start, start + len(phrase)))
+            start = text.find(phrase, start + len(phrase))
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a < merged[-1][1]:
+            a = max(a, merged[-1][1])
+        if a < b:
+            merged.append((a, b))
+
+    pieces = []
+    pos = 0
+    for a, b in merged:
+        if a > pos:
+            pieces.append((pos, a, False))
+        pieces.append((a, b, True))
+        pos = b
+    if pos < len(text):
+        pieces.append((pos, len(text), False))
+
+    lead_len = len(lead) if lead else 0
+    for a, b, bold in pieces:
+        content = text[a:b]
+        if not content:
+            continue
+        props = deepcopy(lead_rpr if a < lead_len else body_rpr)
+        _ensure_bold(props, bold)
+        run = E.SubElement(p, q("r"))
+        run.append(props)
+        node = E.SubElement(run, q("t"))
+        node.text = content
+        node.set(f"{{{XML}}}space", "preserve")
+
+
 def clear_for_natural_flow(p):
     ppr = p.find("w:pPr", NS)
     if ppr is None:
@@ -180,6 +235,18 @@ def pct(value, signed=True) -> str:
     return f"{n:+.2f}%" if signed else f"{n:.2f}%"
 
 
+def index_cell(value):
+    """指数单元格：数值渲染为带符号百分数并着色，非数值（如“—”）原样输出。"""
+    if isinstance(value, (int, float)):
+        return (pct(value), value_color(value))
+    text = str(value).strip()
+    try:
+        n = number(text)
+    except (TypeError, ValueError):
+        return text
+    return (pct(n), value_color(n))
+
+
 def value_color(value) -> str:
     n = number(value)
     return RED if n > 0 else GREEN if n < 0 else NEUTRAL
@@ -192,6 +259,58 @@ def set_cell(tc, text: str, color: str | None = None):
     for extra in paragraphs[1:]:
         tc.remove(extra)
     rewrite(paragraphs[0], str(text), color=color or NEUTRAL)
+
+
+def _ensure_bold(rpr, on: bool):
+    """按 OOXML 顺序在 rFonts 之后插入/移除 w:b（不合法顺序会被 Word 忽略）。"""
+    b = rpr.find("w:b", NS)
+    if on:
+        if b is None:
+            b = E.Element(q("b"))
+            fonts = rpr.find("w:rFonts", NS)
+            if fonts is not None:
+                fonts.addnext(b)
+            else:
+                rpr.insert(0, b)
+    else:
+        if b is not None:
+            rpr.remove(b)
+
+
+def set_cell_segments(tc, segments):
+    """按段落写入多段文字，仅切换加粗，其余格式沿用单元格首个 run。"""
+    paragraphs = tc.findall("w:p", NS)
+    if not paragraphs:
+        paragraphs = [E.SubElement(tc, q("p"))]
+    for extra in paragraphs[1:]:
+        tc.remove(extra)
+    p = paragraphs[0]
+    runs = p.findall("w:r", NS)
+    base = clone_rpr(runs[0] if runs else None)
+    for child in list(p):
+        if child.tag != q("pPr"):
+            p.remove(child)
+    for content, bold in segments:
+        if not content:
+            continue
+        props = deepcopy(base)
+        _ensure_bold(props, bold)
+        set_color(props, NEUTRAL)
+        run = E.SubElement(p, q("r"))
+        run.append(props)
+        node = E.SubElement(run, q("t"))
+        node.text = content
+        node.set(f"{{{XML}}}space", "preserve")
+
+
+def bold_row(row):
+    for tc in row.findall("w:tc", NS):
+        for r in tc.findall(".//w:r", NS):
+            rPr = r.find("w:rPr", NS)
+            if rPr is None:
+                rPr = E.Element(q("rPr"))
+                r.insert(0, rPr)
+            _ensure_bold(rPr, True)
 
 
 def set_repeat_header(row):
@@ -416,8 +535,13 @@ def build(input_path: Path, output_path: Path, template_path: Path):
         body.remove(old)
     for detail in data["holding_details"]:
         p = deepcopy(holding_prototype)
-        text = str(detail)
-        rewrite(p, text, first_sentence_lead(text))
+        if isinstance(detail, dict):
+            text = str(detail["text"])
+            extra = [str(x) for x in detail.get("bold", [])]
+        else:
+            text = str(detail)
+            extra = []
+        rewrite_multi(p, text, first_sentence_lead(text), extra)
         clear_for_natural_flow(p)
         holding_anchor.addnext(p)
         holding_anchor = p
@@ -427,8 +551,13 @@ def build(input_path: Path, output_path: Path, template_path: Path):
     body.remove(paragraphs[46])
     for detail in data["new_product_details"]:
         p = deepcopy(product_prototype)
-        text = str(detail)
-        rewrite(p, text, first_sentence_lead(text))
+        if isinstance(detail, dict):
+            text = str(detail["text"])
+            extra = [str(x) for x in detail.get("bold", [])]
+        else:
+            text = str(detail)
+            extra = []
+        rewrite_multi(p, text, first_sentence_lead(text), extra)
         clear_for_natural_flow(p)
         product_anchor.addnext(p)
         product_anchor = p
@@ -456,18 +585,22 @@ def build(input_path: Path, output_path: Path, template_path: Path):
     fill_table(tables[0], holding_rows, total_last=True)
 
     index_header = tables[1].findall("w:tr", NS)[0].findall("w:tc", NS)
-    headers = ["市场", "指数（代码）", "上月涨跌幅", "近两月累计涨跌幅"]
+    headers = data.get("indices_header") or ["市场", "指数（代码）", "上月涨跌幅", "近两月累计涨跌幅"]
+    if len(headers) != len(index_header):
+        raise ValueError("indices_header 列数与指数表不一致")
     for cell, text in zip(index_header, headers):
         set_cell(cell, text)
     index_rows = []
     for item in data["indices"]:
-        month_ret = number(item["month_return_pct"])
-        two_ret = number(item["two_month_return_pct"])
         index_rows.append(
-            [item["market"], item["name_code"], (pct(month_ret), value_color(month_ret)), (pct(two_ret), value_color(two_ret))]
+            [item["market"], item["name_code"], index_cell(item["month_return_pct"]), index_cell(item["two_month_return_pct"])]
         )
     fill_table(tables[1], index_rows, flat_first_col=True)
     normalize_lookthrough_rows(tables[1])
+    bold_flags = [bool(item.get("bold")) for item in data["indices"]]
+    for row, flag in zip(tables[1].findall("w:tr", NS)[1:], bold_flags):
+        if flag:
+            bold_row(row)
 
     conclusion_paragraphs = tables[2].findall(".//w:p", NS)
     if len(conclusion_paragraphs) < 2:
@@ -481,6 +614,23 @@ def build(input_path: Path, output_path: Path, template_path: Path):
         color = value_color(item["status_value"]) if "status_value" in item else NEUTRAL
         operation_rows.append([item["product"], (item["status"], color), item["advice"]])
     fill_table(tables[3], operation_rows)
+    for row, item in zip(tables[3].findall("w:tr", NS)[1:], data["operations"]):
+        phrase = item.get("advice_bold")
+        if not phrase:
+            continue
+        advice = str(item["advice"])
+        phrase = str(phrase)
+        idx = advice.find(phrase)
+        if idx < 0:
+            raise ValueError(f"advice_bold 未出现在该行操作建议中：{phrase}")
+        set_cell_segments(
+            row.findall("w:tc", NS)[2],
+            [
+                (advice[:idx], False),
+                (advice[idx : idx + len(phrase)], True),
+                (advice[idx + len(phrase) :], False),
+            ],
+        )
 
     rels = E.fromstring(parts["word/_rels/document.xml.rels"])
     rel_ids = {node.get("Id") for node in rels.findall(f"{{{PKG_REL}}}Relationship")}
