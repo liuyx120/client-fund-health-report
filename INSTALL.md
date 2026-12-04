@@ -8,6 +8,12 @@
 按照 https://github.com/liuyx120/client-fund-health-report 安装 client-fund-health-report 技能：完整克隆整个仓库到我的用户技能目录（保留 scripts、references、assets、examples、templates 全部文件），再执行 pip install -r requirements.txt，装好后告诉我 SKILL.md 里的版本号。
 ```
 
+## 已安装用户 · 更新到最新版（对话框直接发送）
+
+```
+把 https://github.com/liuyx120/client-fund-health-report 的技能更新到最新版：进入我的用户技能目录下的 client-fund-health-report，先执行 git pull 拉取 main 最新提交；如果该目录不是 git 仓库或拉取失败，就把它删掉，再完整克隆仓库到该位置，最后执行 pip install -r requirements.txt，告我 SKILL.md 里的版本号，并提醒我新开会话生效。
+```
+
 ## Codex（终端执行）
 
 ```bash

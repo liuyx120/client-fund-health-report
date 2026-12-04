@@ -26,7 +26,7 @@
 git clone https://github.com/liuyx120/client-fund-health-report.git
 ```
 
-安装后**新建一个会话**以重新扫描技能。升级：进入该目录执行 `git pull`。
+安装后**新建一个会话**以重新扫描技能。已装旧版的可直接用 [INSTALL.md](INSTALL.md) 里的“已安装用户 · 更新到最新版”口令：先 `git pull`，拉不动就删掉目录重装，再重开会话生效。
 
 > 不同平台的技能目录位置不同（例如 Codex 为 `~/.codex/skills/`），以所在平台说明为准；安装后应能直接看到 `client-fund-health-report/SKILL.md`，注意不要多套一层文件夹。
 
